@@ -154,6 +154,7 @@ type Pool struct {
 	// as part of the bootstrap params for instances. It can contain
 	// any kind of data needed by providers.
 	ExtraSpecs        datatypes.JSON
+	RunnerSchedule    datatypes.JSON
 	GitHubRunnerGroup string
 	EnableShell       bool
 
@@ -223,8 +224,9 @@ type ScaleSet struct {
 	// ExtraSpecs is an opaque json that gets sent to the provider
 	// as part of the bootstrap params for instances. It can contain
 	// any kind of data needed by providers.
-	ExtraSpecs  datatypes.JSON
-	EnableShell bool
+	ExtraSpecs     datatypes.JSON
+	RunnerSchedule datatypes.JSON
+	EnableShell    bool
 
 	// Generation is the scaleset generation at the time of creating this instance.
 	// This field is to track a divergence between when the instance was created

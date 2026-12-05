@@ -163,6 +163,10 @@ func (r *Runner) UpdateScaleSetByID(ctx context.Context, scaleSetID uint, param 
 		return params.ScaleSet{}, runnerErrors.NewBadRequestError("min_idle_runners cannot be larger than max_runners")
 	}
 
+	if err := validateRunnerScheduleUpdate(scaleSet.RunnerSchedule, param.RunnerSchedule, param.ClearRunnerSchedule, minIdleRunners, maxRunners); err != nil {
+		return params.ScaleSet{}, err
+	}
+
 	paramEntity, err := scaleSet.GetEntity()
 	if err != nil {
 		return params.ScaleSet{}, fmt.Errorf("error getting entity: %w", err)

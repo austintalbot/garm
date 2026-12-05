@@ -99,6 +99,10 @@ func (r *Runner) UpdatePoolByID(ctx context.Context, poolID string, param params
 		return params.Pool{}, runnerErrors.NewBadRequestError("min_idle_runners cannot be larger than max_runners")
 	}
 
+	if err := validateRunnerScheduleUpdate(pool.RunnerSchedule, param.RunnerSchedule, param.ClearRunnerSchedule, minIdleRunners, maxRunners); err != nil {
+		return params.Pool{}, err
+	}
+
 	entity, err := pool.GetEntity()
 	if err != nil {
 		return params.Pool{}, fmt.Errorf("error getting entity: %w", err)
@@ -109,6 +113,23 @@ func (r *Runner) UpdatePoolByID(ctx context.Context, poolID string, param params
 		return params.Pool{}, fmt.Errorf("error updating pool: %w", err)
 	}
 	return newPool, nil
+}
+
+func validateRunnerScheduleUpdate(existing, incoming *params.RunnerSchedule, clearSchedule bool, minIdleRunners, maxRunners uint) error {
+	if clearSchedule && incoming != nil {
+		return runnerErrors.NewBadRequestError("cannot set both runner_schedule and clear_runner_schedule")
+	}
+	if clearSchedule {
+		return nil
+	}
+	effectiveSchedule := existing
+	if incoming != nil {
+		effectiveSchedule = incoming
+	}
+	if effectiveSchedule != nil {
+		return effectiveSchedule.Validate(minIdleRunners, maxRunners)
+	}
+	return nil
 }
 
 func (r *Runner) ListAllJobs(ctx context.Context) ([]params.Job, error) {

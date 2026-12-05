@@ -668,6 +668,12 @@ export interface CreatePoolParams {
     'runner_prefix'?: string;
     /**
      * 
+     * @type {RunnerSchedule}
+     * @memberof CreatePoolParams
+     */
+    'runner_schedule'?: RunnerSchedule;
+    /**
+     * 
      * @type {Array<string>}
      * @memberof CreatePoolParams
      */
@@ -885,6 +891,12 @@ export interface CreateScaleSetParams {
      * @memberof CreateScaleSetParams
      */
     'runner_prefix'?: string;
+    /**
+     * 
+     * @type {RunnerSchedule}
+     * @memberof CreateScaleSetParams
+     */
+    'runner_schedule'?: RunnerSchedule;
     /**
      * 
      * @type {number}
@@ -2928,6 +2940,18 @@ export interface Pool {
     'runner_prefix'?: string;
     /**
      * 
+     * @type {RunnerSchedule}
+     * @memberof Pool
+     */
+    'runner_schedule'?: RunnerSchedule;
+    /**
+     * 
+     * @type {RunnerScheduleStatus}
+     * @memberof Pool
+     */
+    'schedule_status'?: RunnerScheduleStatus;
+    /**
+     * 
      * @type {Array<Tag>}
      * @memberof Pool
      */
@@ -3420,6 +3444,18 @@ export interface ScaleSet {
      * @memberof ScaleSet
      */
     'scale_set_id'?: number;
+    /**
+     * 
+     * @type {RunnerSchedule}
+     * @memberof ScaleSet
+     */
+    'runner_schedule'?: RunnerSchedule;
+    /**
+     * 
+     * @type {RunnerScheduleStatus}
+     * @memberof ScaleSet
+     */
+    'schedule_status'?: RunnerScheduleStatus;
     /**
      * 
      * @type {string}
@@ -4276,6 +4312,18 @@ export interface UpdatePoolParams {
     'runner_prefix'?: string;
     /**
      * 
+     * @type {RunnerSchedule}
+     * @memberof UpdatePoolParams
+     */
+    'runner_schedule'?: RunnerSchedule;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UpdatePoolParams
+     */
+    'clear_runner_schedule'?: boolean;
+    /**
+     * 
      * @type {Array<string>}
      * @memberof UpdatePoolParams
      */
@@ -4440,6 +4488,18 @@ export interface UpdateScaleSetParams {
     'runner_prefix'?: string;
     /**
      * 
+     * @type {RunnerSchedule}
+     * @memberof UpdateScaleSetParams
+     */
+    'runner_schedule'?: RunnerSchedule;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UpdateScaleSetParams
+     */
+    'clear_runner_schedule'?: boolean;
+    /**
+     * 
      * @type {string}
      * @memberof UpdateScaleSetParams
      */
@@ -4450,6 +4510,99 @@ export interface UpdateScaleSetParams {
      * @memberof UpdateScaleSetParams
      */
     'template_id'?: number;
+}
+/**
+ * RunnerSchedule defines weekly runner scaling overrides in a single IANA wall-clock timezone.
+ * @export
+ * @interface RunnerSchedule
+ */
+export interface RunnerSchedule {
+    /**
+     * Ranges override baseline scaling settings; overlapping ranges resolve deterministically.
+     * @type {Array<RunnerScheduleRange>}
+     * @memberof RunnerSchedule
+     */
+    'ranges': Array<RunnerScheduleRange>;
+    /**
+     * TimeZone is an IANA timezone (e.g., \"UTC\", \"America/New_York\", \"Europe/Berlin\"). When omitted, UTC is used. \"Local\" is rejected.
+     * @type {string}
+     * @memberof RunnerSchedule
+     */
+    'time_zone'?: string;
+}
+/**
+ * RunnerScheduleRange is a start-inclusive, end-exclusive local wall-clock time range.
+ * @export
+ * @interface RunnerScheduleRange
+ */
+export interface RunnerScheduleRange {
+    /**
+     * Days lists 1 to 7 unique weekdays (\"Monday\" through \"Sunday\").
+     * @type {Array<string>}
+     * @memberof RunnerScheduleRange
+     */
+    'days': Array<string>;
+    /**
+     * Enabled optionally overrides enabled during this range.
+     * @type {boolean}
+     * @memberof RunnerScheduleRange
+     */
+    'enabled'?: boolean;
+    /**
+     * End is the 24-hour HH:MM end time (exclusive).
+     * @type {string}
+     * @memberof RunnerScheduleRange
+     */
+    'end': string;
+    /**
+     * MaxRunners optionally overrides max_runners during this range.
+     * @type {number}
+     * @memberof RunnerScheduleRange
+     */
+    'max_runners'?: number;
+    /**
+     * MinIdleRunners optionally overrides min_idle_runners during this range.
+     * @type {number}
+     * @memberof RunnerScheduleRange
+     */
+    'min_idle_runners'?: number;
+    /**
+     * Start is the 24-hour HH:MM start time (inclusive).
+     * @type {string}
+     * @memberof RunnerScheduleRange
+     */
+    'start': string;
+}
+/**
+ * RunnerScheduleStatus reports the effective scaling configuration currently in effect when a RunnerSchedule is configured on a pool or scale set.
+ * @export
+ * @interface RunnerScheduleStatus
+ */
+export interface RunnerScheduleStatus {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunnerScheduleStatus
+     */
+    'effective_enabled': boolean;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunnerScheduleStatus
+     */
+    'effective_max_runners': number;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunnerScheduleStatus
+     */
+    'effective_min_idle_runners': number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunnerScheduleStatus
+     */
+    'next_transition_time'?: string;
 }
 /**
  * 
