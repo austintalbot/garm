@@ -97,6 +97,13 @@ func (s *sqlDatabase) CreateEntityScaleSet(ctx context.Context, entity params.Fo
 	if len(param.ExtraSpecs) > 0 {
 		newScaleSet.ExtraSpecs = datatypes.JSON(param.ExtraSpecs)
 	}
+	if param.RunnerSchedule != nil {
+		rawSchedule, err := marshalRunnerSchedule(param.RunnerSchedule)
+		if err != nil {
+			return params.ScaleSet{}, err
+		}
+		newScaleSet.RunnerSchedule = rawSchedule
+	}
 
 	entityID, err := uuid.Parse(entity.ID)
 	if err != nil {
@@ -408,6 +415,20 @@ func (s *sqlDatabase) updateScaleSet(tx *gorm.DB, scaleSet ScaleSet, param param
 
 	if param.RunnerBootstrapTimeout != nil && *param.RunnerBootstrapTimeout > 0 && *param.RunnerBootstrapTimeout != scaleSet.RunnerBootstrapTimeout {
 		updates["runner_bootstrap_timeout"] = *param.RunnerBootstrapTimeout
+	}
+
+	if param.ClearRunnerSchedule {
+		if len(scaleSet.RunnerSchedule) > 0 && string(scaleSet.RunnerSchedule) != "null" {
+			updates["runner_schedule"] = nil
+		}
+	} else if param.RunnerSchedule != nil {
+		rawSchedule, err := marshalRunnerSchedule(param.RunnerSchedule)
+		if err != nil {
+			return params.ScaleSet{}, 0, err
+		}
+		if string(rawSchedule) != string(scaleSet.RunnerSchedule) {
+			updates["runner_schedule"] = rawSchedule
+		}
 	}
 
 	if incrementGeneration {

@@ -218,6 +218,10 @@ type UpdatePoolParams struct {
 	// ProxyID is the ID of the proxy definition runners in this pool will
 	// use. Setting it to 0 removes the proxy from the pool.
 	ProxyID *uint `json:"proxy_id,omitempty"`
+	// RunnerSchedule optionally sets or replaces the pool's weekly runner schedule.
+	RunnerSchedule *RunnerSchedule `json:"runner_schedule,omitempty"`
+	// ClearRunnerSchedule removes any existing runner schedule from the pool.
+	ClearRunnerSchedule bool `json:"clear_runner_schedule,omitempty"`
 }
 
 type CreateInstanceParams struct {
@@ -262,6 +266,9 @@ type CreatePoolParams struct {
 	TemplateID        *uint  `json:"template_id,omitempty"`
 	// ProxyID is the ID of the proxy definition runners in this pool will use.
 	ProxyID *uint `json:"proxy_id,omitempty"`
+	// RunnerSchedule optionally defines weekly wall-clock overrides for
+	// min_idle_runners, max_runners, and enabled.
+	RunnerSchedule *RunnerSchedule `json:"runner_schedule,omitempty"`
 }
 
 func (p *CreatePoolParams) Validate() error {
@@ -287,6 +294,12 @@ func (p *CreatePoolParams) Validate() error {
 
 	if p.Image == "" {
 		return fmt.Errorf("missing image")
+	}
+
+	if p.RunnerSchedule != nil {
+		if err := p.RunnerSchedule.Validate(p.MinIdleRunners, p.MaxRunners); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -758,6 +771,9 @@ type CreateScaleSetParams struct {
 	// ProxyID is the ID of the proxy definition runners in this scale set
 	// will use.
 	ProxyID *uint `json:"proxy_id,omitempty"`
+	// RunnerSchedule optionally defines weekly wall-clock overrides for
+	// min_idle_runners, max_runners, and enabled.
+	RunnerSchedule *RunnerSchedule `json:"runner_schedule,omitempty"`
 }
 
 func (s *CreateScaleSetParams) Validate() error {
@@ -783,6 +799,12 @@ func (s *CreateScaleSetParams) Validate() error {
 
 	if s.Name == "" {
 		return fmt.Errorf("missing scale set name")
+	}
+
+	if s.RunnerSchedule != nil {
+		if err := s.RunnerSchedule.Validate(s.MinIdleRunners, s.MaxRunners); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -832,6 +854,10 @@ type UpdateScaleSetParams struct {
 	// ProxyID is the ID of the proxy definition runners in this scale set
 	// will use. Setting it to 0 removes the proxy from the scale set.
 	ProxyID *uint `json:"proxy_id,omitempty"`
+	// RunnerSchedule optionally sets or replaces the scale set's weekly runner schedule.
+	RunnerSchedule *RunnerSchedule `json:"runner_schedule,omitempty"`
+	// ClearRunnerSchedule removes any existing runner schedule from the scale set.
+	ClearRunnerSchedule bool `json:"clear_runner_schedule,omitempty"`
 }
 
 // swagger:model CreateGiteaEndpointParams

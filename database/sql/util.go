@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
@@ -33,7 +34,53 @@ import (
 	dbCommon "github.com/cloudbase/garm/database/common"
 	"github.com/cloudbase/garm/params"
 	"github.com/cloudbase/garm/util/appdefaults"
+	"github.com/cloudbase/garm/util/schedule"
 )
+
+func marshalRunnerSchedule(sched *params.RunnerSchedule) (datatypes.JSON, error) {
+	if sched == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(sched)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling runner schedule: %w", err)
+	}
+	return datatypes.JSON(raw), nil
+}
+
+func unmarshalRunnerSchedule(raw datatypes.JSON) (*params.RunnerSchedule, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var sched params.RunnerSchedule
+	if err := json.Unmarshal(raw, &sched); err != nil {
+		return nil, fmt.Errorf("error unmarshaling runner schedule: %w", err)
+	}
+	return &sched, nil
+}
+
+func computeScheduleStatus(sched *params.RunnerSchedule, baseMinIdle, baseMax uint, baseEnabled bool) *params.RunnerScheduleStatus {
+	if sched == nil {
+		return nil
+	}
+	now := time.Now()
+	base := schedule.Baseline{
+		MinIdleRunners: baseMinIdle,
+		MaxRunners:     baseMax,
+		Enabled:        baseEnabled,
+	}
+	eff, err := schedule.Evaluate(base, sched, now)
+	if err != nil {
+		slog.Warn("failed to evaluate runner schedule status", "error", err)
+		return nil
+	}
+	nextTransition, err := schedule.NextTransitionTime(sched, now)
+	if err != nil {
+		slog.Warn("failed to compute runner schedule next transition", "error", err)
+		return nil
+	}
+	return schedule.Status(sched, eff, nextTransition)
+}
 
 func (s *sqlDatabase) sqlToParamsInstance(instance Instance) (params.Instance, error) {
 	var id string
@@ -396,6 +443,13 @@ func (s *sqlDatabase) sqlToCommonPool(pool Pool) (params.Pool, error) {
 		ret.TemplateName = pool.Template.Name
 	}
 
+	if sched, err := unmarshalRunnerSchedule(pool.RunnerSchedule); err != nil {
+		return params.Pool{}, err
+	} else if sched != nil {
+		ret.RunnerSchedule = sched
+		ret.ScheduleStatus = computeScheduleStatus(sched, pool.MinIdleRunners, pool.MaxRunners, pool.Enabled)
+	}
+
 	if pool.ProxyID != nil && *pool.ProxyID != 0 {
 		ret.ProxyID = *pool.ProxyID
 		ret.ProxyName = pool.Proxy.Name
@@ -483,6 +537,13 @@ func (s *sqlDatabase) sqlToCommonScaleSet(scaleSet ScaleSet) (params.ScaleSet, e
 	if scaleSet.TemplateID != nil && *scaleSet.TemplateID != 0 {
 		ret.TemplateID = *scaleSet.TemplateID
 		ret.TemplateName = scaleSet.Template.Name
+	}
+
+	if sched, err := unmarshalRunnerSchedule(scaleSet.RunnerSchedule); err != nil {
+		return params.ScaleSet{}, err
+	} else if sched != nil {
+		ret.RunnerSchedule = sched
+		ret.ScheduleStatus = computeScheduleStatus(sched, scaleSet.MinIdleRunners, scaleSet.MaxRunners, scaleSet.Enabled)
 	}
 
 	if scaleSet.ProxyID != nil && *scaleSet.ProxyID != 0 {
@@ -743,6 +804,20 @@ func (s *sqlDatabase) updatePool(tx *gorm.DB, pool Pool, param params.UpdatePool
 
 	if param.Priority != nil && *param.Priority != pool.Priority {
 		updates["priority"] = *param.Priority
+	}
+
+	if param.ClearRunnerSchedule {
+		if len(pool.RunnerSchedule) > 0 && string(pool.RunnerSchedule) != "null" {
+			updates["runner_schedule"] = nil
+		}
+	} else if param.RunnerSchedule != nil {
+		rawSchedule, err := marshalRunnerSchedule(param.RunnerSchedule)
+		if err != nil {
+			return params.Pool{}, 0, err
+		}
+		if string(rawSchedule) != string(pool.RunnerSchedule) {
+			updates["runner_schedule"] = rawSchedule
+		}
 	}
 
 	if incrementGeneration {

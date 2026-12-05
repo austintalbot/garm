@@ -47,6 +47,7 @@ import (
 	garmUtil "github.com/cloudbase/garm/util"
 	ghClient "github.com/cloudbase/garm/util/github"
 	"github.com/cloudbase/garm/util/github/scalesets"
+	"github.com/cloudbase/garm/util/schedule"
 	garmX509 "github.com/cloudbase/garm/util/x509"
 )
 
@@ -162,6 +163,7 @@ type basePoolManager struct {
 	tools       []commonParams.RunnerApplicationDownload
 	quit        chan struct{}
 	checkedJobs map[int64]time.Time
+	nowFunc     func() time.Time
 
 	// clientUpdateCh signals clientUpdaterLoop to rebuild the forge client
 	// after a credentials change. Capacity 1; the rebuild reads the newest
@@ -1393,7 +1395,36 @@ func (r *basePoolManager) updateArgsFromProviderInstance(providerInstance common
 	}
 }
 
+func (r *basePoolManager) now() time.Time {
+	if r.nowFunc != nil {
+		return r.nowFunc()
+	}
+	return time.Now()
+}
+
+func (r *basePoolManager) effectivePool(pool params.Pool) params.Pool {
+	if pool.RunnerSchedule == nil {
+		return pool
+	}
+	base := schedule.Baseline{
+		MinIdleRunners: pool.MinIdleRunners,
+		MaxRunners:     pool.MaxRunners,
+		Enabled:        pool.Enabled,
+	}
+	eff, err := schedule.Evaluate(base, pool.RunnerSchedule, r.now())
+	if err != nil {
+		slog.WarnContext(r.ctx, "failed to evaluate pool runner schedule; falling back to baseline",
+			"pool_id", pool.ID, "error", err)
+		return pool
+	}
+	pool.MinIdleRunners = eff.MinIdleRunners
+	pool.MaxRunners = eff.MaxRunners
+	pool.Enabled = eff.Enabled
+	return pool
+}
+
 func (r *basePoolManager) scaleDownOnePool(ctx context.Context, pool params.Pool) error {
+	pool = r.effectivePool(pool)
 	slog.DebugContext(
 		ctx, "scaling down pool",
 		"pool_id", pool.ID)
@@ -1496,6 +1527,7 @@ func (r *basePoolManager) scaleDownOnePool(ctx context.Context, pool params.Pool
 }
 
 func (r *basePoolManager) addRunnerToPool(pool params.Pool, aditionalLabels []string) error {
+	pool = r.effectivePool(pool)
 	if !pool.Enabled {
 		return fmt.Errorf("pool %s is disabled", pool.ID)
 	}
@@ -1516,6 +1548,7 @@ func (r *basePoolManager) addRunnerToPool(pool params.Pool, aditionalLabels []st
 }
 
 func (r *basePoolManager) ensureIdleRunnersForOnePool(pool params.Pool) error {
+	pool = r.effectivePool(pool)
 	if !pool.Enabled || pool.MinIdleRunners == 0 {
 		return nil
 	}
@@ -1573,6 +1606,7 @@ func (r *basePoolManager) ensureIdleRunnersForOnePool(pool params.Pool) error {
 }
 
 func (r *basePoolManager) retryFailedInstancesForOnePool(ctx context.Context, pool params.Pool) error {
+	pool = r.effectivePool(pool)
 	if !pool.Enabled {
 		return nil
 	}

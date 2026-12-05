@@ -579,6 +579,13 @@ type Pool struct {
 	// order of priority.
 	Priority uint `json:"priority,omitempty"`
 
+	// RunnerSchedule optionally defines weekly wall-clock overrides for
+	// min_idle_runners, max_runners, and enabled.
+	RunnerSchedule *RunnerSchedule `json:"runner_schedule,omitempty"`
+	// ScheduleStatus reports the effective scaling configuration and next
+	// transition time when RunnerSchedule is configured.
+	ScheduleStatus *RunnerScheduleStatus `json:"schedule_status,omitempty"`
+
 	TemplateID   uint   `json:"template_id,omitempty"`
 	TemplateName string `json:"template_name,omitempty"`
 
@@ -761,6 +768,13 @@ type ScaleSet struct {
 	// back to GARM, the forge and any other resources they need during setup.
 	ProxyID   uint   `json:"proxy_id,omitempty"`
 	ProxyName string `json:"proxy_name,omitempty"`
+
+	// RunnerSchedule optionally defines weekly wall-clock overrides for
+	// min_idle_runners, max_runners, and enabled.
+	RunnerSchedule *RunnerSchedule `json:"runner_schedule,omitempty"`
+	// ScheduleStatus reports the effective scaling configuration and next
+	// transition time when RunnerSchedule is configured.
+	ScheduleStatus *RunnerScheduleStatus `json:"schedule_status,omitempty"`
 
 	LastMessageID int64 `json:"-"`
 }

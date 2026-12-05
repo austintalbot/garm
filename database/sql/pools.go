@@ -324,6 +324,13 @@ func (s *sqlDatabase) CreateEntityPool(ctx context.Context, entity params.ForgeE
 	if len(param.ExtraSpecs) > 0 {
 		newPool.ExtraSpecs = datatypes.JSON(param.ExtraSpecs)
 	}
+	if param.RunnerSchedule != nil {
+		rawSchedule, err := marshalRunnerSchedule(param.RunnerSchedule)
+		if err != nil {
+			return params.Pool{}, err
+		}
+		newPool.RunnerSchedule = rawSchedule
+	}
 
 	entityID, err := uuid.Parse(entity.ID)
 	if err != nil {
