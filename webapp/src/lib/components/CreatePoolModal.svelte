@@ -6,6 +6,7 @@
 	import type {
 		CreatePoolParams,
 		CreateScaleSetParams,
+		RunnerSchedule,
 		Repository,
 		Organization,
 		Enterprise,
@@ -19,6 +20,7 @@
 	import RunnerConfigFields from './fields/RunnerConfigFields.svelte';
 	import RunnerLimitsFields from './fields/RunnerLimitsFields.svelte';
 	import RunnerAdvancedFields from './fields/RunnerAdvancedFields.svelte';
+	import RunnerScheduleEditor from './fields/RunnerScheduleEditor.svelte';
 	import { extractAPIError } from '$lib/utils/apiError';
 	import { getEntityForgeTypeById, getEntityAgentModeById } from '$lib/utils/entity';
 	import { websocketStore, type WebSocketEvent } from '$lib/stores/websocket.js';
@@ -70,6 +72,8 @@
 	let extraSpecs = '{}';
 	let selectedTemplate: number | undefined = undefined;
 	let selectedProxy: number | undefined = undefined;
+	let runnerSchedule: RunnerSchedule | undefined = undefined;
+	let scheduleValidationError = '';
 
 	$: wizardTitle = poolType === 'pool' ? 'Create New Pool' : 'Create New Scale Set';
 	$: wizardSubmitLabel = poolType === 'pool' ? 'Create Pool' : 'Create Scale Set';
@@ -85,7 +89,7 @@
 		? !!(selectedEntityId && selectedProvider && (poolType !== 'scaleset' || scaleSetName.trim()))
 		: currentStep === 1
 			? !!(image && flavor)
-			: true;
+			: scheduleValidationError === '';
 
 	// Reactive statement to check agent mode
 	$: entityAgentMode = getEntityAgentModeById(selectedEntityId, entities);
@@ -273,6 +277,11 @@
 			return;
 		}
 
+		if (scheduleValidationError) {
+			error = scheduleValidationError;
+			return;
+		}
+
 		try {
 			loading = true;
 			error = '';
@@ -305,7 +314,8 @@
 					labels: tags,
 					extra_specs: extraSpecs.trim() ? parsedExtraSpecs : undefined,
 					template_id: selectedTemplate,
-					proxy_id: selectedProxy
+					proxy_id: selectedProxy,
+					runner_schedule: runnerSchedule
 				};
 
 				if (initialEntityType && initialEntityId) {
@@ -344,7 +354,8 @@
 					tags,
 					extra_specs: extraSpecs.trim() ? parsedExtraSpecs : undefined,
 					template_id: selectedTemplate,
-					proxy_id: selectedProxy
+					proxy_id: selectedProxy,
+					runner_schedule: runnerSchedule
 				};
 
 				if (initialEntityType && initialEntityId) {
@@ -602,6 +613,15 @@
 			idPrefix="create-pool"
 			on:enableAgentMode={() => { if (selectedEntityId) showEntityUpdateModal = true; }}
 		/>
+		<div class="mt-6">
+			<RunnerScheduleEditor
+				bind:schedule={runnerSchedule}
+				bind:validationError={scheduleValidationError}
+				baselineMinIdle={minIdleRunners ?? 0}
+				baselineMaxRunners={maxRunners ?? 10}
+				idPrefix="create-{poolType}-schedule"
+			/>
+		</div>
 	</div>
 </WizardModal>
 
