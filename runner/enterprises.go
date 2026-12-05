@@ -311,6 +311,10 @@ func (r *Runner) UpdateEnterprisePool(ctx context.Context, enterpriseID, poolID 
 		return params.Pool{}, runnerErrors.NewBadRequestError("min_idle_runners cannot be larger than max_runners")
 	}
 
+	if err := validateRunnerScheduleUpdate(pool.RunnerSchedule, param.RunnerSchedule, param.ClearRunnerSchedule, minIdleRunners, maxRunners); err != nil {
+		return params.Pool{}, err
+	}
+
 	newPool, err := r.store.UpdateEntityPool(ctx, entity, poolID, param)
 	if err != nil {
 		return params.Pool{}, fmt.Errorf("error updating pool: %w", err)

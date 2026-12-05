@@ -31,6 +31,7 @@ import (
 	dbCommon "github.com/cloudbase/garm/database/common"
 	"github.com/cloudbase/garm/database/watcher"
 	"github.com/cloudbase/garm/params"
+	"github.com/cloudbase/garm/util/schedule"
 )
 
 func instanceInList(instanceName string, instances []commonParams.ProviderInstance) (commonParams.ProviderInstance, bool) {
@@ -133,8 +134,20 @@ func runnerGroupsMatch(a, b string) bool {
 // the same way pools of different entities already overlap. Those races
 // stay resolved by scale down, as described on consumeQueuedJobs.
 func (r *basePoolManager) poolShadowedByScaleSet(pool params.Pool, labels []string) bool {
+	now := r.now()
 	for _, scaleSet := range cache.GetEntityScaleSets(r.entity.ID) {
-		if !scaleSet.Enabled {
+		enabled := scaleSet.Enabled
+		if scaleSet.RunnerSchedule != nil {
+			base := schedule.Baseline{
+				MinIdleRunners: scaleSet.MinIdleRunners,
+				MaxRunners:     scaleSet.MaxRunners,
+				Enabled:        scaleSet.Enabled,
+			}
+			if eff, err := schedule.Evaluate(base, scaleSet.RunnerSchedule, now); err == nil {
+				enabled = eff.Enabled
+			}
+		}
+		if !enabled {
 			continue
 		}
 		if !runnerGroupsMatch(pool.GitHubRunnerGroup, scaleSet.GitHubRunnerGroup) {

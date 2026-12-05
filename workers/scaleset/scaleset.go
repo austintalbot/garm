@@ -35,6 +35,7 @@ import (
 	"github.com/cloudbase/garm/params"
 	"github.com/cloudbase/garm/runner/common"
 	garmUtil "github.com/cloudbase/garm/util"
+	"github.com/cloudbase/garm/util/schedule"
 	workersCommon "github.com/cloudbase/garm/workers/common"
 )
 
@@ -79,6 +80,7 @@ type Worker struct {
 	scaleSet params.ScaleSet
 	entity   params.ForgeEntity
 	runners  map[string]params.Instance
+	nowFunc  func() time.Time
 
 	// pseudoPoolID is the stable pool ID reported to providers for this scale
 	// set. It is derived from immutable IDs, so it is computed once.
@@ -992,10 +994,35 @@ func (w *Worker) scalingPausedLocked() bool {
 	return reason != ""
 }
 
+func (w *Worker) now() time.Time {
+	if w.nowFunc != nil {
+		return w.nowFunc()
+	}
+	return time.Now()
+}
+
+func (w *Worker) effectiveScaleSetLocked() schedule.Effective {
+	base := schedule.Baseline{
+		MinIdleRunners: w.scaleSet.MinIdleRunners,
+		MaxRunners:     w.scaleSet.MaxRunners,
+		Enabled:        w.scaleSet.Enabled,
+	}
+	if w.scaleSet.RunnerSchedule == nil {
+		return schedule.Effective(base)
+	}
+	eff, err := schedule.Evaluate(base, w.scaleSet.RunnerSchedule, w.now())
+	if err != nil {
+		slog.WarnContext(w.ctx, "failed to evaluate scale set runner schedule; falling back to baseline",
+			"scale_set_id", w.scaleSet.ID, "error", err)
+		return schedule.Effective(base)
+	}
+	return eff
+}
+
 func (w *Worker) sessionLoopMayRun() bool {
 	w.mux.Lock()
 	defer w.mux.Unlock()
-	if !w.scaleSet.Enabled || w.forgeAuthBlockedLocked() {
+	if !w.effectiveScaleSetLocked().Enabled || w.forgeAuthBlockedLocked() {
 		return false
 	}
 	// While the quota is fully exhausted, session (re)creation cannot
@@ -1045,7 +1072,7 @@ Loop:
 		case <-w.listener.Wait():
 			slog.DebugContext(w.ctx, "listener is stopped; attempting to restart")
 			w.mux.Lock()
-			if !w.scaleSet.Enabled {
+			if !w.effectiveScaleSetLocked().Enabled {
 				if err := w.listener.Stop(); err != nil {
 					slog.ErrorContext(w.ctx, "failed to stop listener", "error", err)
 				}
@@ -1061,7 +1088,7 @@ Loop:
 				// In case the scaleset was disabled or the credentials were
 				// rejected while we were in the backoff sleep. The outer loop
 				// parks until the condition clears.
-				if !w.scaleSet.Enabled || w.forgeAuthBlockedLocked() {
+				if !w.effectiveScaleSetLocked().Enabled || w.forgeAuthBlockedLocked() {
 					w.mux.Unlock()
 					continue Loop
 				}
@@ -1096,14 +1123,15 @@ Loop:
 }
 
 func (w *Worker) handleScaleUp() {
-	if !w.scaleSet.Enabled {
+	eff := w.effectiveScaleSetLocked()
+	if !eff.Enabled {
 		slog.DebugContext(w.ctx, "scale set is disabled; not scaling up")
 		return
 	}
 
 	// Create what the target is missing in usable runners, without letting
 	// the total (including runners still being deleted) pass MaxRunners.
-	toCreate := min(w.targetRunners()-w.usableRunnerCount(), int(w.scaleSet.MaxRunners)-w.runnerCount())
+	toCreate := min(w.targetRunners()-w.usableRunnerCount(), int(eff.MaxRunners)-w.runnerCount())
 	if toCreate <= 0 {
 		slog.DebugContext(w.ctx, "target is reached or the scale set is at max runners; not scaling up")
 		return
@@ -1278,11 +1306,12 @@ func (w *Worker) handleScaleDown() {
 }
 
 func (w *Worker) targetRunners() int {
+	eff := w.effectiveScaleSetLocked()
 	var desiredRunners uint
 	if w.scaleSet.DesiredRunnerCount > 0 {
 		desiredRunners = uint(w.scaleSet.DesiredRunnerCount)
 	}
-	targetRunners := min(w.scaleSet.MinIdleRunners+desiredRunners, w.scaleSet.MaxRunners)
+	targetRunners := min(eff.MinIdleRunners+desiredRunners, eff.MaxRunners)
 
 	return int(targetRunners)
 }
@@ -1376,6 +1405,12 @@ func (w *Worker) handleAutoScale() {
 			if w.scalingPausedLocked() {
 				w.mux.Unlock()
 				continue
+			}
+
+			if !w.effectiveScaleSetLocked().Enabled && w.listener != nil {
+				if err := w.listener.Stop(); err != nil {
+					slog.ErrorContext(w.ctx, "failed to stop listener for scheduled-disabled scale set", "error", err)
+				}
 			}
 
 			usable, target := w.usableRunnerCount(), w.targetRunners()
