@@ -8,6 +8,7 @@
 	import UpdateScaleSetModal from '$lib/components/UpdateScaleSetModal.svelte';
 	import DeleteModal from '$lib/components/DeleteModal.svelte';
 	import InstancesSection from '$lib/components/InstancesSection.svelte';
+	import RunnerScheduleCard from '$lib/components/RunnerScheduleCard.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import { websocketStore, type WebSocketEvent } from '$lib/stores/websocket.js';
 	import { toastStore } from '$lib/stores/toast.js';
@@ -279,10 +280,19 @@
 						</div>
 						<div>
 							<dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Status</dt>
-							<dd class="mt-1">
-								<span class="inline-flex px-2 py-1 text-xs font-medium rounded-full {scaleSet.enabled ? 'bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200' : 'bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200'}">
-									{scaleSet.enabled ? 'Enabled' : 'Disabled'}
-								</span>
+							<dd class="mt-1 flex flex-wrap items-center gap-2">
+								{#if scaleSet.schedule_status}
+									<span class="inline-flex px-2 py-1 text-xs font-medium rounded-full {scaleSet.schedule_status.effective_enabled ? 'bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200' : 'bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200'}">
+										{scaleSet.schedule_status.effective_enabled ? 'Enabled' : 'Disabled'}
+									</span>
+									<span class="inline-flex px-2 py-1 text-xs font-medium rounded-full bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
+										Scheduled
+									</span>
+								{:else}
+									<span class="inline-flex px-2 py-1 text-xs font-medium rounded-full {scaleSet.enabled ? 'bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200' : 'bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200'}">
+										{scaleSet.enabled ? 'Enabled' : 'Disabled'}
+									</span>
+								{/if}
 							</dd>
 						</div>
 						<div>
@@ -317,11 +327,21 @@
 					<dl class="space-y-4">
 						<div>
 							<dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Max Runners</dt>
-							<dd class="mt-1 text-sm text-gray-900 dark:text-white">{scaleSet.max_runners ?? 0}</dd>
+							<dd class="mt-1 text-sm text-gray-900 dark:text-white">
+								{scaleSet.max_runners ?? 0}
+								{#if scaleSet.schedule_status && scaleSet.schedule_status.effective_max_runners !== (scaleSet.max_runners ?? 0)}
+									<span class="ml-1.5 text-xs text-blue-600 dark:text-blue-400">(effective: {scaleSet.schedule_status.effective_max_runners})</span>
+								{/if}
+							</dd>
 						</div>
 						<div>
 							<dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Min Idle Runners</dt>
-							<dd class="mt-1 text-sm text-gray-900 dark:text-white">{scaleSet.min_idle_runners ?? 0}</dd>
+							<dd class="mt-1 text-sm text-gray-900 dark:text-white">
+								{scaleSet.min_idle_runners ?? 0}
+								{#if scaleSet.schedule_status && scaleSet.schedule_status.effective_min_idle_runners !== (scaleSet.min_idle_runners ?? 0)}
+									<span class="ml-1.5 text-xs text-blue-600 dark:text-blue-400">(effective: {scaleSet.schedule_status.effective_min_idle_runners})</span>
+								{/if}
+							</dd>
 						</div>
 						<div>
 							<dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Bootstrap Timeout</dt>
@@ -383,6 +403,17 @@
 			</div>
 		</div>
 
+
+		<!-- Runner Schedule -->
+		{#if scaleSet.runner_schedule}
+			<RunnerScheduleCard
+				schedule={scaleSet.runner_schedule}
+				scheduleStatus={scaleSet.schedule_status}
+				baselineMinIdle={scaleSet.min_idle_runners ?? 0}
+				baselineMaxRunners={scaleSet.max_runners ?? 0}
+				baselineEnabled={scaleSet.enabled ?? false}
+			/>
+		{/if}
 
 		<!-- Extra Specs -->
 		{#if scaleSet.extra_specs}

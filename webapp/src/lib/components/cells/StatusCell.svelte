@@ -88,9 +88,10 @@
 					text: formatStatusText(statusValue)
 				};
 			case 'enabled':
+				const isEnabled = item.schedule_status !== undefined ? item.schedule_status.effective_enabled : item.enabled;
 				return {
-					variant: item.enabled ? 'success' as const : 'error' as const,
-					text: item.enabled ? 'Enabled' : 'Disabled'
+					variant: isEnabled ? 'success' as const : 'error' as const,
+					text: isEnabled ? 'Enabled' : 'Disabled'
 				};
 			case 'os_type':
 				const osType = (statusValue || '').toLowerCase();
@@ -164,6 +165,11 @@
 
 </script>
 
-{#key `${item?.name || 'item'}-${item?.[statusField] || 'status'}-${item?.updated_at || 'time'}`}
-	<Badge variant={status.variant} text={status.text} />
+{#key `${item?.name || 'item'}-${item?.[statusField] || 'status'}-${item?.schedule_status?.effective_enabled ?? ''}-${item?.updated_at || 'time'}`}
+	<div class="inline-flex items-center gap-1.5">
+		<Badge variant={status.variant} text={status.text} />
+		{#if statusType === 'enabled' && item?.runner_schedule}
+			<Badge variant="info" text="Scheduled" />
+		{/if}
+	</div>
 {/key}
