@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { createEventDispatcher, onMount } from 'svelte';
-	import type { Pool, ScaleSet, UpdatePoolParams, UpdateScaleSetParams, Template, Proxy, Repository, Organization, Enterprise, ForgeInstance, UpdateEntityParams } from '$lib/api/generated/api.js';
+	import type { Pool, ScaleSet, UpdatePoolParams, UpdateScaleSetParams, RunnerSchedule, Template, Proxy, Repository, Organization, Enterprise, ForgeInstance, UpdateEntityParams } from '$lib/api/generated/api.js';
 	import Modal from './Modal.svelte';
 	import RunnerConfigFields from './fields/RunnerConfigFields.svelte';
 	import RunnerLimitsFields from './fields/RunnerLimitsFields.svelte';
 	import RunnerAdvancedFields from './fields/RunnerAdvancedFields.svelte';
+	import RunnerScheduleEditor from './fields/RunnerScheduleEditor.svelte';
 	import { extractAPIError } from '$lib/utils/apiError';
 	import { eagerCache } from '$lib/stores/eager-cache.js';
 	import { garmApi } from '$lib/api/client.js';
@@ -47,6 +48,10 @@
 	let extraSpecs = '{}';
 	let selectedTemplate: number | undefined = (pool as any).template_id;
 	let selectedProxy: number | undefined = pool.proxy_id || undefined;
+	let runnerSchedule: RunnerSchedule | undefined = pool.runner_schedule
+		? JSON.parse(JSON.stringify(pool.runner_schedule))
+		: undefined;
+	let scheduleValidationError = '';
 
 	function getEntityName(p: Pool | ScaleSet): string {
 		if (poolType === 'scaleset') {
@@ -254,6 +259,8 @@
 	$: {
 		if (minIdleRunners !== null && minIdleRunners !== undefined && maxRunners !== null && maxRunners !== undefined && minIdleRunners > maxRunners) {
 			validationError = 'Min idle runners cannot be greater than max runners';
+		} else if (scheduleValidationError) {
+			validationError = scheduleValidationError;
 		} else {
 			validationError = '';
 		}
@@ -279,6 +286,14 @@
 				}
 			}
 
+			const clearSchedule = !!pool.runner_schedule && !runnerSchedule;
+			const updatedSchedule =
+				!clearSchedule &&
+				runnerSchedule &&
+				JSON.stringify(runnerSchedule) !== JSON.stringify(pool.runner_schedule)
+					? runnerSchedule
+					: undefined;
+
 			if (poolType === 'scaleset') {
 				const ss = pool as ScaleSet;
 				const params: UpdateScaleSetParams = {
@@ -297,7 +312,9 @@
 					extra_specs: extraSpecs.trim() !== JSON.stringify(ss.extra_specs || {}, null, 2).trim() ? parsedExtraSpecs : undefined,
 					template_id: selectedTemplate !== (ss as any).template_id ? selectedTemplate : undefined,
 					// Sending proxy_id: 0 clears the proxy from the scale set
-					proxy_id: selectedProxy !== (ss.proxy_id || undefined) ? (selectedProxy ?? 0) : undefined
+					proxy_id: selectedProxy !== (ss.proxy_id || undefined) ? (selectedProxy ?? 0) : undefined,
+					runner_schedule: updatedSchedule,
+					clear_runner_schedule: clearSchedule ? true : undefined
 				};
 
 				// Remove undefined values
@@ -327,7 +344,9 @@
 					extra_specs: extraSpecs.trim() !== JSON.stringify(pp.extra_specs || {}, null, 2).trim() ? parsedExtraSpecs : undefined,
 					template_id: selectedTemplate !== (pp as any).template_id ? selectedTemplate : undefined,
 					// Sending proxy_id: 0 clears the proxy from the pool
-					proxy_id: selectedProxy !== (pp.proxy_id || undefined) ? (selectedProxy ?? 0) : undefined
+					proxy_id: selectedProxy !== (pp.proxy_id || undefined) ? (selectedProxy ?? 0) : undefined,
+					runner_schedule: updatedSchedule,
+					clear_runner_schedule: clearSchedule ? true : undefined
 				};
 
 				// Remove undefined values
@@ -444,6 +463,15 @@
 				showPriority={isPool}
 				idPrefix="update-{poolType}"
 				on:enableAgentMode={() => showEntityUpdateModal = true}
+			/>
+
+			<!-- Runner Schedule -->
+			<RunnerScheduleEditor
+				bind:schedule={runnerSchedule}
+				bind:validationError={scheduleValidationError}
+				baselineMinIdle={minIdleRunners ?? 0}
+				baselineMaxRunners={maxRunners ?? 10}
+				idPrefix="update-{poolType}-schedule"
 			/>
 
 			<!-- Action Buttons -->
