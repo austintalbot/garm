@@ -84,10 +84,6 @@ func (s *sqlDatabase) CreateUser(ctx context.Context, user params.NewUserParams)
 			return runnerErrors.NewConflictError("email already exists")
 		}
 
-		if s.hasAdmin(tx) && user.IsAdmin {
-			return runnerErrors.NewBadRequestError("admin user already exists")
-		}
-
 		q := tx.Save(&newUser)
 		if q.Error != nil {
 			return fmt.Errorf("error creating user: %w", q.Error)
@@ -189,6 +185,35 @@ func (s *sqlDatabase) GetUserByID(ctx context.Context, userID string) (params.Us
 	return s.sqlToParamsUser(dbUser), nil
 }
 
+func (s *sqlDatabase) ListUsers(ctx context.Context) ([]params.User, error) {
+	var users []User
+	q := s.conn.WithContext(ctx).Model(&User{}).Order("created_at asc").Find(&users)
+	if q.Error != nil {
+		return nil, fmt.Errorf("error listing users: %w", q.Error)
+	}
+	ret := make([]params.User, len(users))
+	for i, u := range users {
+		ret[i] = s.sqlToParamsUser(u)
+	}
+	return ret, nil
+}
+
+func (s *sqlDatabase) countEnabledAdmins(tx *gorm.DB) (int64, error) {
+	var count int64
+	q := tx.Model(&User{}).Where("is_admin = ? AND enabled = ?", true, true).Count(&count)
+	if q.Error != nil {
+		return 0, fmt.Errorf("error counting enabled admins: %w", q.Error)
+	}
+	return count, nil
+}
+
+func (s *sqlDatabase) getUserByIdentifier(tx *gorm.DB, identifier string) (User, error) {
+	if _, err := uuid.Parse(identifier); err == nil {
+		return s.getUserByID(tx, identifier)
+	}
+	return s.getUserByUsernameOrEmail(tx, identifier)
+}
+
 func (s *sqlDatabase) UpdateUser(ctx context.Context, user string, param params.UpdateUserParams) (params.User, error) {
 	var err error
 	var dbUser User
@@ -198,12 +223,31 @@ func (s *sqlDatabase) UpdateUser(ctx context.Context, user string, param params.
 			return fmt.Errorf("error fetching user: %w", err)
 		}
 
+		disablingAdmin := dbUser.IsAdmin && dbUser.Enabled && param.Enabled != nil && !*param.Enabled
+		demotingAdmin := dbUser.IsAdmin && dbUser.Enabled && param.IsAdmin != nil && !*param.IsAdmin
+		if disablingAdmin || demotingAdmin {
+			count, countErr := s.countEnabledAdmins(tx)
+			if countErr != nil {
+				return countErr
+			}
+			if count <= 1 {
+				return runnerErrors.NewBadRequestError("cannot disable or demote the last enabled admin user")
+			}
+		}
+
 		if param.FullName != "" {
 			dbUser.FullName = param.FullName
 		}
 
 		if param.Enabled != nil {
+			if dbUser.Enabled && !*param.Enabled {
+				dbUser.Generation++
+			}
 			dbUser.Enabled = *param.Enabled
+		}
+
+		if param.IsAdmin != nil {
+			dbUser.IsAdmin = *param.IsAdmin
 		}
 
 		if param.Password != "" {
@@ -220,6 +264,30 @@ func (s *sqlDatabase) UpdateUser(ctx context.Context, user string, param params.
 		return params.User{}, fmt.Errorf("error updating user: %w", err)
 	}
 	return s.sqlToParamsUser(dbUser), nil
+}
+
+func (s *sqlDatabase) DeleteUser(ctx context.Context, userID string) error {
+	return s.conn.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		dbUser, err := s.getUserByIdentifier(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID)
+		if err != nil {
+			return fmt.Errorf("error fetching user: %w", err)
+		}
+
+		if dbUser.IsAdmin && dbUser.Enabled {
+			count, countErr := s.countEnabledAdmins(tx)
+			if countErr != nil {
+				return countErr
+			}
+			if count <= 1 {
+				return runnerErrors.NewBadRequestError("cannot delete the last enabled admin user")
+			}
+		}
+
+		if q := tx.Unscoped().Delete(&dbUser); q.Error != nil {
+			return fmt.Errorf("error deleting user: %w", q.Error)
+		}
+		return nil
+	})
 }
 
 // GetAdminUser returns the system admin user. This is only for internal use.

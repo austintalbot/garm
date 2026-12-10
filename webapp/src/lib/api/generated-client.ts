@@ -120,6 +120,34 @@ export interface LoginResponse {
   token: string;
 }
 
+export interface UserRecord {
+  id: string;
+  created_at?: string;
+  updated_at?: string;
+  email: string;
+  username: string;
+  full_name?: string;
+  enabled: boolean;
+  is_admin: boolean;
+  is_external: boolean;
+}
+
+export interface CreateUserRequest {
+  email: string;
+  username: string;
+  full_name?: string;
+  password: string;
+  is_admin: boolean;
+  enabled?: boolean;
+}
+
+export interface UpdateUserRequest {
+  full_name?: string;
+  password?: string;
+  enabled?: boolean;
+  is_admin?: boolean;
+}
+
 export class GeneratedGarmApiClient {
   private baseUrl: string;
   private token?: string;
@@ -768,6 +796,64 @@ export class GeneratedGarmApiClient {
 
   async deleteFileObject(objectID: string): Promise<void> {
     await this.objectsApi.deleteFileObject(objectID);
+  }
+
+  // User Management methods
+  private async userRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...(init.headers as Record<string, string> | undefined),
+    };
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    if (init.body && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const response = await fetch(`${this.baseUrl}/api/v1${path}`, {
+      ...init,
+      headers,
+      credentials: this.isDevelopmentMode() ? 'omit' : 'include',
+    });
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const errBody = await response.json();
+        message = errBody.details || errBody.error || message;
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new Error(message);
+    }
+    if (response.status === 204) {
+      return undefined as T;
+    }
+    return (await response.json()) as T;
+  }
+
+  async listUsers(): Promise<UserRecord[]> {
+    const users = await this.userRequest<UserRecord[]>('/users', { method: 'GET' });
+    return users || [];
+  }
+
+  async createUser(params: CreateUserRequest): Promise<UserRecord> {
+    return this.userRequest<UserRecord>('/users', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  }
+
+  async updateUser(userID: string, params: UpdateUserRequest): Promise<UserRecord> {
+    return this.userRequest<UserRecord>(`/users/${encodeURIComponent(userID)}`, {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    });
+  }
+
+  async deleteUser(userID: string): Promise<void> {
+    await this.userRequest<void>(`/users/${encodeURIComponent(userID)}`, {
+      method: 'DELETE',
+    });
   }
 }
 

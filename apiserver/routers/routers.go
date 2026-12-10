@@ -234,6 +234,24 @@ func NewAPIRouter(han *controllers.APIController, authMiddleware, initMiddleware
 	controllerRouter.Handle("/tools/sync/", http.HandlerFunc(han.ForceToolsSyncHandler)).Methods("POST", "OPTIONS")
 	controllerRouter.Handle("/tools/sync", http.HandlerFunc(han.ForceToolsSyncHandler)).Methods("POST", "OPTIONS")
 
+	/////////////////////
+	// Users endpoints //
+	/////////////////////
+	usersRouter := apiSubRouter.PathPrefix("/users").Subrouter()
+	usersRouter.Use(initMiddleware.Middleware)
+	usersRouter.Use(authMiddleware.Middleware)
+	usersRouter.Use(auth.AdminRequiredMiddleware)
+	usersRouter.Handle("/", http.HandlerFunc(han.ListUsersHandler)).Methods("GET", "OPTIONS")
+	usersRouter.Handle("", http.HandlerFunc(han.ListUsersHandler)).Methods("GET", "OPTIONS")
+	usersRouter.Handle("/", http.HandlerFunc(han.CreateUserHandler)).Methods("POST", "OPTIONS")
+	usersRouter.Handle("", http.HandlerFunc(han.CreateUserHandler)).Methods("POST", "OPTIONS")
+	usersRouter.Handle("/{userID}/", http.HandlerFunc(han.GetUserHandler)).Methods("GET", "OPTIONS")
+	usersRouter.Handle("/{userID}", http.HandlerFunc(han.GetUserHandler)).Methods("GET", "OPTIONS")
+	usersRouter.Handle("/{userID}/", http.HandlerFunc(han.UpdateUserHandler)).Methods("PUT", "OPTIONS")
+	usersRouter.Handle("/{userID}", http.HandlerFunc(han.UpdateUserHandler)).Methods("PUT", "OPTIONS")
+	usersRouter.Handle("/{userID}/", http.HandlerFunc(han.DeleteUserHandler)).Methods("DELETE", "OPTIONS")
+	usersRouter.Handle("/{userID}", http.HandlerFunc(han.DeleteUserHandler)).Methods("DELETE", "OPTIONS")
+
 	////////////////////////////////////
 	// API router for everything else //
 	////////////////////////////////////

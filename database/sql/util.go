@@ -700,6 +700,7 @@ func (s *sqlDatabase) sqlToParamsUser(user User) params.User {
 		Password:   user.Password,
 		Enabled:    user.Enabled,
 		IsAdmin:    user.IsAdmin,
+		IsExternal: user.Password == "",
 		Generation: user.Generation,
 	}
 }

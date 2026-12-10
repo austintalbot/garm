@@ -1141,14 +1141,15 @@ type ForgeInstances []ForgeInstance
 // Users holds information about a particular user
 // swagger:model User
 type User struct {
-	ID        string    `json:"id,omitempty"`
-	CreatedAt time.Time `json:"created_at,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitempty"`
-	Email     string    `json:"email,omitempty"`
-	Username  string    `json:"username,omitempty"`
-	FullName  string    `json:"full_name,omitempty"`
-	Enabled   bool      `json:"enabled,omitempty"`
-	IsAdmin   bool      `json:"is_admin,omitempty"`
+	ID         string    `json:"id,omitempty"`
+	CreatedAt  time.Time `json:"created_at,omitempty"`
+	UpdatedAt  time.Time `json:"updated_at,omitempty"`
+	Email      string    `json:"email,omitempty"`
+	Username   string    `json:"username,omitempty"`
+	FullName   string    `json:"full_name,omitempty"`
+	Enabled    bool      `json:"enabled"`
+	IsAdmin    bool      `json:"is_admin"`
+	IsExternal bool      `json:"is_external"`
 	// Do not serialize sensitive info.
 	Password   string `json:"-"`
 	Generation uint   `json:"-"`

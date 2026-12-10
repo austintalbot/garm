@@ -83,6 +83,10 @@ func (amw *jwtMiddleware) claimsToContext(ctx context.Context, claims *JWTClaims
 		return ctx, runnerErrors.ErrUnauthorized
 	}
 
+	if !userInfo.Enabled {
+		return ctx, runnerErrors.ErrUnauthorized
+	}
+
 	var expiresAt *time.Time
 	if claims.ExpiresAt != nil {
 		expires := claims.ExpiresAt.UTC()

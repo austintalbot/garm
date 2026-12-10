@@ -327,10 +327,22 @@ type UpdateInstanceParams struct {
 	Capabilities     *AgentCapabilities `json:"-"`
 }
 
+// CreateUserParams holds the information needed by an administrator to create
+// a new local user via the user management API.
+type CreateUserParams struct {
+	Email    string `json:"email"`
+	Username string `json:"username"`
+	FullName string `json:"full_name,omitempty"`
+	Password string `json:"password"`
+	IsAdmin  bool   `json:"is_admin"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+}
+
 type UpdateUserParams struct {
 	FullName string `json:"full_name,omitempty"`
 	Password string `json:"password,omitempty"`
 	Enabled  *bool  `json:"enabled,omitempty"`
+	IsAdmin  *bool  `json:"is_admin,omitempty"`
 }
 
 // swagger:model PasswordLoginParams
