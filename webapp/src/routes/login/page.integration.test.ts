@@ -34,7 +34,9 @@ vi.mock('$lib/stores/auth.js', () => ({
 		})
 	},
 	auth: {
-		login: vi.fn()
+		login: vi.fn(),
+		getAuthProviders: vi.fn(),
+		getEntraLoginUrl: vi.fn()
 	}
 }));
 
@@ -81,6 +83,8 @@ describe('Comprehensive Integration Tests for Login Page', () => {
 		Object.defineProperty(window, 'matchMedia', { value: mockMatchMedia });
 		
 		(auth.login as any).mockResolvedValue({});
+		(auth.getAuthProviders as any).mockResolvedValue({ local_enabled: true, entra_enabled: false, spire_enabled: false });
+		(auth.getEntraLoginUrl as any).mockReturnValue('/api/v1/auth/oidc/login');
 		(resolve as any).mockImplementation((path: string) => path);
 		(mockLocalStorage.getItem as any).mockReturnValue(null);
 		(mockMatchMedia as any).mockReturnValue({ matches: false });
@@ -463,6 +467,8 @@ describe('Comprehensive Integration Tests for Login Page', () => {
 
 			// Now mock success and try again
 			(auth.login as any).mockResolvedValue({});
+		(auth.getAuthProviders as any).mockResolvedValue({ local_enabled: true, entra_enabled: false, spire_enabled: false });
+		(auth.getEntraLoginUrl as any).mockReturnValue('/api/v1/auth/oidc/login');
 			await fireEvent.click(submitButton);
 
 			// Error should be cleared
@@ -752,6 +758,47 @@ describe('Comprehensive Integration Tests for Login Page', () => {
 			await waitFor(() => {
 				expect(goto).toHaveBeenCalledWith('/');
 			});
+		});
+	});
+
+	describe('Microsoft Entra ID OIDC Sign-In', () => {
+		it('should hide Entra sign-in button when disabled', async () => {
+			render(LoginPage);
+
+			await waitFor(() => {
+				expect(auth.getAuthProviders).toHaveBeenCalled();
+			});
+			expect(screen.queryByRole('button', { name: /sign in with microsoft entra id/i })).not.toBeInTheDocument();
+		});
+
+		it('should show Entra sign-in button when enabled and navigate on click', async () => {
+			(auth.getAuthProviders as any).mockResolvedValue({
+				local_enabled: true,
+				entra_enabled: true,
+				spire_enabled: false
+			});
+
+			const assignMock = vi.fn();
+			const originalLocation = window.location;
+			Object.defineProperty(window, 'location', {
+				configurable: true,
+				value: { ...originalLocation, assign: assignMock }
+			});
+
+			try {
+				render(LoginPage);
+
+				const entraButton = await screen.findByRole('button', { name: /sign in with microsoft entra id/i });
+				expect(entraButton).toBeInTheDocument();
+
+				await fireEvent.click(entraButton);
+				expect(assignMock).toHaveBeenCalledWith('/api/v1/auth/oidc/login');
+			} finally {
+				Object.defineProperty(window, 'location', {
+					configurable: true,
+					value: originalLocation
+				});
+			}
 		});
 	});
 });

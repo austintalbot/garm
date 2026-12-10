@@ -29,8 +29,46 @@ const initialState: AuthState = {
 // but enhance with Svelte 5 features where possible
 export const authStore = writable<AuthState>(initialState);
 
+export interface AuthProviders {
+	local_enabled: boolean;
+	entra_enabled: boolean;
+	spire_enabled: boolean;
+}
+
 // Auth utilities
 export const auth = {
+	async getAuthProviders(): Promise<AuthProviders> {
+		const defaults: AuthProviders = {
+			local_enabled: true,
+			entra_enabled: false,
+			spire_enabled: false
+		};
+		if (!browser) return defaults;
+		try {
+			const apiBase = (import.meta.env.VITE_GARM_API_URL || '').replace(/\/$/, '');
+			const response = await fetch(`${apiBase}/api/v1/auth/providers`, {
+				method: 'GET',
+				headers: { Accept: 'application/json' }
+			});
+			if (!response.ok) {
+				return defaults;
+			}
+			const data = await response.json();
+			return {
+				local_enabled: data.local_enabled ?? true,
+				entra_enabled: Boolean(data.entra_enabled),
+				spire_enabled: Boolean(data.spire_enabled)
+			};
+		} catch {
+			return defaults;
+		}
+	},
+
+	getEntraLoginUrl(): string {
+		const apiBase = (import.meta.env.VITE_GARM_API_URL || '').replace(/\/$/, '');
+		return `${apiBase}/api/v1/auth/oidc/login`;
+	},
+
 	async login(username: string, password: string): Promise<void> {
 		try {
 			authStore.update(state => ({ ...state, loading: true }));

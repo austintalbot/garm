@@ -329,6 +329,13 @@ type PasswordLoginParams struct {
 	Password string `json:"password,omitempty"`
 }
 
+// SVIDLoginParams holds an optional SPIRE JWT-SVID for token exchange.
+// When omitted, the server may also accept a JWT-SVID from the Authorization
+// header or an X.509-SVID from the mTLS client certificate.
+type SVIDLoginParams struct {
+	Token string `json:"token,omitempty"`
+}
+
 // Validate checks if the username and password are set
 func (p PasswordLoginParams) Validate() error {
 	if p.Username == "" || p.Password == "" {

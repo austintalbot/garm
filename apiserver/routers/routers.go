@@ -198,6 +198,17 @@ func NewAPIRouter(han *controllers.APIController, authMiddleware, initMiddleware
 	// install script
 	metadataRouter.Handle("/install-script/", http.HandlerFunc(han.RunnerInstallScriptHandler)).Methods("GET", "OPTIONS")
 	metadataRouter.Handle("/install-script", http.HandlerFunc(han.RunnerInstallScriptHandler)).Methods("GET", "OPTIONS")
+	// Unauthenticated external auth & provider discovery endpoints
+	publicAuthRouter := apiSubRouter.PathPrefix("/auth").Subrouter()
+	publicAuthRouter.Handle("/providers/", http.HandlerFunc(han.AuthProvidersHandler)).Methods("GET", "OPTIONS")
+	publicAuthRouter.Handle("/providers", http.HandlerFunc(han.AuthProvidersHandler)).Methods("GET", "OPTIONS")
+	publicAuthRouter.Handle("/oidc/login/", http.HandlerFunc(han.OIDCLoginHandler)).Methods("GET", "OPTIONS")
+	publicAuthRouter.Handle("/oidc/login", http.HandlerFunc(han.OIDCLoginHandler)).Methods("GET", "OPTIONS")
+	publicAuthRouter.Handle("/oidc/callback/", http.HandlerFunc(han.OIDCCallbackHandler)).Methods("GET", "OPTIONS")
+	publicAuthRouter.Handle("/oidc/callback", http.HandlerFunc(han.OIDCCallbackHandler)).Methods("GET", "OPTIONS")
+	publicAuthRouter.Handle("/svid/", http.HandlerFunc(han.SVIDLoginHandler)).Methods("POST", "OPTIONS")
+	publicAuthRouter.Handle("/svid", http.HandlerFunc(han.SVIDLoginHandler)).Methods("POST", "OPTIONS")
+
 	// Login
 	authRouter := apiSubRouter.PathPrefix("/auth").Subrouter()
 	authRouter.Handle("/{login:login\\/?}", http.HandlerFunc(han.LoginHandler)).Methods("POST", "OPTIONS")

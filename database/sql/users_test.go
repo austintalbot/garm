@@ -278,6 +278,39 @@ func (s *UserTestSuite) TestUpdateUserDBSaveErr() {
 	s.Require().Equal("error updating user: error saving user: saving user mock error", err.Error())
 }
 
+func (s *UserTestSuite) TestUpsertExternalUser() {
+	// Create a new external admin user even when an admin user already exists.
+	created, err := s.Store.UpsertExternalUser(context.Background(), params.NewUserParams{
+		Username: "entra_alice",
+		Email:    "alice@example.com",
+		FullName: "Alice Example",
+		IsAdmin:  true,
+		Enabled:  true,
+	})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(created.ID)
+	s.Require().Equal("entra_alice", created.Username)
+	s.Require().Equal("alice@example.com", created.Email)
+	s.Require().Equal("Alice Example", created.FullName)
+	s.Require().Empty(created.Password)
+	s.Require().True(created.IsAdmin)
+	s.Require().True(created.Enabled)
+
+	// Re-upserting by email updates FullName and IsAdmin without creating a duplicate.
+	updated, err := s.Store.UpsertExternalUser(context.Background(), params.NewUserParams{
+		Username: "entra_alice_renamed",
+		Email:    "alice@example.com",
+		FullName: "Alice Updated",
+		IsAdmin:  false,
+		Enabled:  true,
+	})
+	s.Require().NoError(err)
+	s.Require().Equal(created.ID, updated.ID)
+	s.Require().Equal("Alice Updated", updated.FullName)
+	s.Require().False(updated.IsAdmin)
+	s.Require().Empty(updated.Password)
+}
+
 func TestUserTestSuite(t *testing.T) {
 	suite.Run(t, new(UserTestSuite))
 }

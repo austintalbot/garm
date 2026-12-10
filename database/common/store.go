@@ -96,6 +96,7 @@ type UserStore interface {
 	GetAdminUser(ctx context.Context) (params.User, error)
 
 	CreateUser(ctx context.Context, user params.NewUserParams) (params.User, error)
+	UpsertExternalUser(ctx context.Context, user params.NewUserParams) (params.User, error)
 	UpdateUser(ctx context.Context, user string, param params.UpdateUserParams) (params.User, error)
 	HasAdminUser(ctx context.Context) bool
 }

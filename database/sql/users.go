@@ -100,6 +100,69 @@ func (s *sqlDatabase) CreateUser(ctx context.Context, user params.NewUserParams)
 	return s.sqlToParamsUser(newUser), nil
 }
 
+// UpsertExternalUser creates or updates a user provisioned by an external
+// identity provider (such as Microsoft Entra ID or SPIRE). External users are
+// created with an empty password so password-based login is disabled, and
+// multiple external admin users are permitted.
+func (s *sqlDatabase) UpsertExternalUser(ctx context.Context, user params.NewUserParams) (params.User, error) {
+	if user.Username == "" || user.Email == "" {
+		return params.User{}, runnerErrors.NewBadRequestError("missing username or email")
+	}
+
+	username := user.Username
+	if len(username) > 64 {
+		username = username[:64]
+	}
+
+	var dbUser User
+	err := s.conn.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		found := false
+		if existing, err := s.getUserByUsernameOrEmail(tx.Clauses(clause.Locking{Strength: "UPDATE"}), user.Email); err == nil {
+			dbUser = existing
+			found = true
+		} else if !errors.Is(err, runnerErrors.ErrNotFound) {
+			return err
+		}
+
+		if !found {
+			if existing, err := s.getUserByUsernameOrEmail(tx.Clauses(clause.Locking{Strength: "UPDATE"}), username); err == nil {
+				dbUser = existing
+				found = true
+			} else if !errors.Is(err, runnerErrors.ErrNotFound) {
+				return err
+			}
+		}
+
+		if found {
+			if user.FullName != "" {
+				dbUser.FullName = user.FullName
+			}
+			dbUser.IsAdmin = user.IsAdmin
+			if q := tx.Save(&dbUser); q.Error != nil {
+				return fmt.Errorf("error updating external user: %w", q.Error)
+			}
+			return nil
+		}
+
+		dbUser = User{
+			Username: username,
+			Email:    user.Email,
+			FullName: user.FullName,
+			Password: "",
+			IsAdmin:  user.IsAdmin,
+			Enabled:  user.Enabled,
+		}
+		if q := tx.Create(&dbUser); q.Error != nil {
+			return fmt.Errorf("error creating external user: %w", q.Error)
+		}
+		return nil
+	})
+	if err != nil {
+		return params.User{}, fmt.Errorf("error provisioning external user: %w", err)
+	}
+	return s.sqlToParamsUser(dbUser), nil
+}
+
 func (s *sqlDatabase) hasAdmin(tx *gorm.DB) bool {
 	var user User
 	q := tx.Model(&User{}).Where("is_admin = ?", true).First(&user)

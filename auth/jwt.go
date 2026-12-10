@@ -17,6 +17,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -47,6 +48,7 @@ type JWTClaims struct {
 type jwtMiddleware struct {
 	store dbCommon.Store
 	cfg   config.JWTAuth
+	spire *SpireAuthenticator
 }
 
 // NewjwtMiddleware returns a populated jwtMiddleware
@@ -54,6 +56,16 @@ func NewjwtMiddleware(store dbCommon.Store, cfg config.JWTAuth) (Middleware, err
 	return &jwtMiddleware{
 		store: store,
 		cfg:   cfg,
+	}, nil
+}
+
+// NewjwtMiddlewareWithSpire returns a jwtMiddleware that also accepts
+// SPIRE JWT-SVIDs (Bearer) and X.509-SVIDs (mTLS) when enabled.
+func NewjwtMiddlewareWithSpire(store dbCommon.Store, cfg config.JWTAuth, spire *SpireAuthenticator) (Middleware, error) {
+	return &jwtMiddleware{
+		store: store,
+		cfg:   cfg,
+		spire: spire,
 	}, nil
 }
 
@@ -114,45 +126,83 @@ func (amw *jwtMiddleware) getTokenFromRequest(r *http.Request) (string, error) {
 	return bearerToken[1], nil
 }
 
+func forbiddenAuthResponse(ctx context.Context, w http.ResponseWriter) {
+	w.Header().Add("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	if err := json.NewEncoder(w).Encode(
+		apiParams.APIErrorResponse{
+			Error: "Forbidden",
+		}); err != nil {
+		slog.With(slog.Any("error", err)).ErrorContext(ctx, "failed to encode response")
+	}
+}
+
+func (amw *jwtMiddleware) authenticateGARMJWT(ctx context.Context, authToken string) (context.Context, error) {
+	claims := &JWTClaims{}
+	token, err := jwt.ParseWithClaims(authToken, claims, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("invalid signing method")
+		}
+		return []byte(amw.cfg.Secret), nil
+	})
+	if err != nil || !token.Valid {
+		return ctx, runnerErrors.ErrUnauthorized
+	}
+	return amw.claimsToContext(ctx, claims)
+}
+
 // Middleware implements the middleware interface
 func (amw *jwtMiddleware) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// nolint:golangci-lint,godox
-		// TODO: Log error details when authentication fails
 		ctx := r.Context()
-		authToken, err := amw.getTokenFromRequest(r)
-		if err != nil {
-			slog.ErrorContext(ctx, "failed to get auth token", "error", err)
-			invalidAuthResponse(ctx, w)
-			return
-		}
-		claims := &JWTClaims{}
-		token, err := jwt.ParseWithClaims(authToken, claims, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("invalid signing method")
+		authToken, tokenErr := amw.getTokenFromRequest(r)
+
+		if tokenErr == nil && authToken != "" {
+			if authedCtx, err := amw.authenticateGARMJWT(ctx, authToken); err == nil {
+				if !IsEnabled(authedCtx) {
+					invalidAuthResponse(ctx, w)
+					return
+				}
+				next.ServeHTTP(w, r.WithContext(authedCtx))
+				return
 			}
-			return []byte(amw.cfg.Secret), nil
-		})
-		if err != nil {
-			invalidAuthResponse(ctx, w)
-			return
+
+			if amw.spire != nil && amw.spire.HasJWTSVID() {
+				authedCtx, err := amw.spire.AuthenticateJWTSVID(ctx, authToken)
+				if err == nil {
+					if !IsEnabled(authedCtx) {
+						invalidAuthResponse(ctx, w)
+						return
+					}
+					next.ServeHTTP(w, r.WithContext(authedCtx))
+					return
+				}
+				if errors.Is(err, runnerErrors.ErrForbidden) {
+					forbiddenAuthResponse(ctx, w)
+					return
+				}
+			}
 		}
 
-		if !token.Valid {
-			invalidAuthResponse(ctx, w)
-			return
+		if amw.spire != nil && amw.spire.HasX509SVID() && r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			authedCtx, err := amw.spire.AuthenticateX509SVID(ctx, r.TLS)
+			if err == nil {
+				if !IsEnabled(authedCtx) {
+					invalidAuthResponse(ctx, w)
+					return
+				}
+				next.ServeHTTP(w, r.WithContext(authedCtx))
+				return
+			}
+			if errors.Is(err, runnerErrors.ErrForbidden) {
+				forbiddenAuthResponse(ctx, w)
+				return
+			}
 		}
 
-		ctx, err = amw.claimsToContext(ctx, claims)
-		if err != nil {
-			invalidAuthResponse(ctx, w)
-			return
+		if tokenErr != nil {
+			slog.ErrorContext(ctx, "failed to get auth token", "error", tokenErr)
 		}
-		if !IsEnabled(ctx) {
-			invalidAuthResponse(ctx, w)
-			return
-		}
-
-		next.ServeHTTP(w, r.WithContext(ctx))
+		invalidAuthResponse(ctx, w)
 	})
 }

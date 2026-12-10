@@ -89,17 +89,31 @@ func NewAPIController(r *runner.Runner, authenticator *auth.Authenticator, hub *
 			CheckOrigin:     checkOrigin,
 		},
 		controllerID: controllerInfo.ControllerID.String(),
+		webappPath:   apiCfg.WebUI.GetWebappPath(),
 	}, nil
 }
 
 type APIController struct {
 	r            *runner.Runner
 	auth         *auth.Authenticator
+	entraAuth    *auth.EntraAuthenticator
+	spireAuth    *auth.SpireAuthenticator
 	hub          *wsWriter.Hub
 	agentHub     *agent.Hub
 	metricsHub   *wsMetrics.MetricsHub
 	upgrader     websocket.Upgrader
 	controllerID string
+	webappPath   string
+}
+
+// SetEntraAuthenticator configures Microsoft Entra ID OIDC authentication on the controller.
+func (a *APIController) SetEntraAuthenticator(entra *auth.EntraAuthenticator) {
+	a.entraAuth = entra
+}
+
+// SetSpireAuthenticator configures SPIRE SVID authentication on the controller.
+func (a *APIController) SetSpireAuthenticator(spire *auth.SpireAuthenticator) {
+	a.spireAuth = spire
 }
 
 func handleError(ctx context.Context, w http.ResponseWriter, err error) {

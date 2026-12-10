@@ -10,11 +10,23 @@
 	let password = '';
 	let loading = false;
 	let error = '';
+	let entraEnabled = false;
 
-	// Initialize theme on mount
-	onMount(() => {
+	// Initialize theme and discover auth providers on mount
+	onMount(async () => {
 		initializeTheme();
+		if (typeof auth.getAuthProviders === 'function') {
+			const providers = await auth.getAuthProviders();
+			entraEnabled = providers.entra_enabled;
+		}
 	});
+
+	function handleEntraLogin() {
+		const url = typeof auth.getEntraLoginUrl === 'function'
+			? auth.getEntraLoginUrl()
+			: '/api/v1/auth/oidc/login';
+		window.location.assign(url);
+	}
 
 	function initializeTheme() {
 		const savedTheme = localStorage.getItem('theme');
@@ -156,5 +168,33 @@
 				</Button>
 			</div>
 		</form>
+
+		{#if entraEnabled}
+			<div class="mt-6">
+				<div class="relative">
+					<div class="absolute inset-0 flex items-center">
+						<div class="w-full border-t border-gray-300 dark:border-gray-600"></div>
+					</div>
+					<div class="relative flex justify-center text-sm">
+						<span class="px-2 bg-gray-50 dark:bg-gray-900 text-gray-500 dark:text-gray-400">
+							Or continue with
+						</span>
+					</div>
+				</div>
+
+				<div class="mt-6">
+					<Button
+						type="button"
+						variant="secondary"
+						size="md"
+						fullWidth
+						disabled={loading}
+						on:click={handleEntraLogin}
+					>
+						Sign in with Microsoft Entra ID
+					</Button>
+				</div>
+			</div>
+		{/if}
 	</div>
 </div>

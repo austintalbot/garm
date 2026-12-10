@@ -16,6 +16,7 @@ package cmd
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
 	"log/slog"
@@ -235,17 +236,25 @@ func initInfrastructure(ctx context.Context, cfg *config.Config, hub *websocket.
 
 func buildHTTPServer(ctx context.Context, cfg *config.Config, comp *serverComponents) (*http.Server, net.Listener, error) {
 	authenticator := auth.NewAuthenticator(cfg.JWTAuth, comp.db)
+	entraAuth := auth.NewEntraAuthenticator(cfg.EntraAuth, comp.db, authenticator)
+	spireAuth, err := auth.NewSpireAuthenticator(cfg.SpireAuth, comp.db, authenticator)
+	if err != nil {
+		return nil, nil, fmt.Errorf("creating SPIRE authenticator: %w", err)
+	}
+
 	controller, err := controllers.NewAPIController(comp.runner, authenticator, comp.hub, comp.agentHub, comp.metricsHub, cfg.APIServer)
 	if err != nil {
 		return nil, nil, fmt.Errorf("creating API controller: %w", err)
 	}
+	controller.SetEntraAuthenticator(entraAuth)
+	controller.SetSpireAuthenticator(spireAuth)
 
 	instanceMiddleware, err := auth.NewInstanceMiddleware(comp.db, cfg.JWTAuth)
 	if err != nil {
 		return nil, nil, fmt.Errorf("creating instance middleware: %w", err)
 	}
 
-	jwtMiddleware, err := auth.NewjwtMiddleware(comp.db, cfg.JWTAuth)
+	jwtMiddleware, err := auth.NewjwtMiddlewareWithSpire(comp.db, cfg.JWTAuth, spireAuth)
 	if err != nil {
 		return nil, nil, fmt.Errorf("creating JWT middleware: %w", err)
 	}
@@ -325,6 +334,14 @@ func buildHTTPServer(ctx context.Context, cfg *config.Config, comp *serverCompon
 		// WriteTimeout covers the entire response write
 		WriteTimeout: 30 * time.Minute,
 		IdleTimeout:  60 * time.Second,
+	}
+
+	if cfg.APIServer.UseTLS && spireAuth.HasX509SVID() {
+		srv.TLSConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			ClientAuth: tls.VerifyClientCertIfGiven,
+			ClientCAs:  spireAuth.TrustBundle(),
+		}
 	}
 
 	listener, err := net.Listen("tcp", srv.Addr)

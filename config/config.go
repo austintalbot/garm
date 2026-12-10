@@ -16,6 +16,7 @@ package config
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"net"
@@ -90,6 +91,8 @@ type Config struct {
 	Database  Database   `toml:"database,omitempty" json:"database,omitempty"`
 	Providers []Provider `toml:"provider,omitempty" json:"provider,omitempty"`
 	JWTAuth   JWTAuth    `toml:"jwt_auth" json:"jwt-auth"`
+	EntraAuth EntraAuth  `toml:"entra_auth,omitempty" json:"entra-auth,omitempty"`
+	SpireAuth SpireAuth  `toml:"spire_auth,omitempty" json:"spire-auth,omitempty"`
 	Logging   Logging    `toml:"logging" json:"logging"`
 	Proxy     Proxy      `toml:"proxy" json:"proxy"`
 }
@@ -109,6 +112,14 @@ func (c *Config) Validate() error {
 
 	if err := c.JWTAuth.Validate(); err != nil {
 		return fmt.Errorf("error validating jwt_auth config: %w", err)
+	}
+
+	if err := c.EntraAuth.Validate(); err != nil {
+		return fmt.Errorf("error validating entra_auth config: %w", err)
+	}
+
+	if err := c.SpireAuth.Validate(); err != nil {
+		return fmt.Errorf("error validating spire_auth config: %w", err)
 	}
 
 	if err := c.Logging.Validate(); err != nil {
@@ -763,5 +774,159 @@ func (j *JWTAuth) Validate() error {
 	if passwordStenght.Score < 4 {
 		return fmt.Errorf("jwt_secret is too weak")
 	}
+	return nil
+}
+
+// EntraAuth holds Microsoft Entra ID (OIDC) authentication settings.
+type EntraAuth struct {
+	Enable        bool     `toml:"enable" json:"enable"`
+	TenantID      string   `toml:"tenant_id" json:"tenant-id"`
+	ClientID      string   `toml:"client_id" json:"client-id"`
+	ClientSecret  string   `toml:"client_secret" json:"client-secret"`
+	RedirectURL   string   `toml:"redirect_url" json:"redirect-url"`
+	IssuerURL     string   `toml:"issuer_url,omitempty" json:"issuer-url,omitempty"`
+	Scopes        []string `toml:"scopes,omitempty" json:"scopes,omitempty"`
+	AllowedGroups []string `toml:"allowed_groups,omitempty" json:"allowed-groups,omitempty"`
+	AllowedEmails []string `toml:"allowed_emails,omitempty" json:"allowed-emails,omitempty"`
+	AdminGroups   []string `toml:"admin_groups,omitempty" json:"admin-groups,omitempty"`
+}
+
+// GetIssuerURL returns the configured issuer URL or the default Entra ID v2.0 issuer URL.
+func (e *EntraAuth) GetIssuerURL() string {
+	if e.IssuerURL != "" {
+		return strings.TrimRight(e.IssuerURL, "/")
+	}
+	return fmt.Sprintf("https://login.microsoftonline.com/%s/v2.0", e.TenantID)
+}
+
+// GetScopes returns the configured OIDC scopes, defaulting to openid, profile, email,
+// and always ensuring "openid" is included.
+func (e *EntraAuth) GetScopes() []string {
+	if len(e.Scopes) == 0 {
+		return []string{"openid", "profile", "email"}
+	}
+	hasOpenID := false
+	scopes := make([]string, 0, len(e.Scopes)+1)
+	for _, s := range e.Scopes {
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" {
+			continue
+		}
+		if trimmed == "openid" {
+			hasOpenID = true
+		}
+		scopes = append(scopes, trimmed)
+	}
+	if !hasOpenID {
+		scopes = append([]string{"openid"}, scopes...)
+	}
+	return scopes
+}
+
+// Validate validates the EntraAuth config when enabled.
+func (e *EntraAuth) Validate() error {
+	if !e.Enable {
+		return nil
+	}
+	if strings.TrimSpace(e.TenantID) == "" {
+		return fmt.Errorf("missing tenant_id")
+	}
+	if strings.TrimSpace(e.ClientID) == "" {
+		return fmt.Errorf("missing client_id")
+	}
+	if strings.TrimSpace(e.ClientSecret) == "" {
+		return fmt.Errorf("missing client_secret")
+	}
+	if strings.TrimSpace(e.RedirectURL) == "" {
+		return fmt.Errorf("missing redirect_url")
+	}
+	u, err := url.ParseRequestURI(e.RedirectURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("invalid redirect_url: must be a valid http or https URL")
+	}
+	if e.IssuerURL != "" {
+		iu, err := url.ParseRequestURI(e.IssuerURL)
+		if err != nil || (iu.Scheme != "http" && iu.Scheme != "https") || iu.Host == "" {
+			return fmt.Errorf("invalid issuer_url: must be a valid http or https URL")
+		}
+	}
+	return nil
+}
+
+// SpireAuth holds SPIRE SVID (JWT-SVID and X.509-SVID) authentication settings.
+type SpireAuth struct {
+	Enable           bool     `toml:"enable" json:"enable"`
+	TrustDomain      string   `toml:"trust_domain" json:"trust-domain"`
+	OIDCDiscoveryURL string   `toml:"oidc_discovery_url,omitempty" json:"oidc-discovery-url,omitempty"`
+	JWKSURL          string   `toml:"jwks_url,omitempty" json:"jwks-url,omitempty"`
+	Audience         string   `toml:"audience,omitempty" json:"audience,omitempty"`
+	TrustBundlePath  string   `toml:"trust_bundle_path,omitempty" json:"trust-bundle-path,omitempty"`
+	AllowedSPIFFEIDs []string `toml:"allowed_spiffe_ids,omitempty" json:"allowed-spiffe-ids,omitempty"`
+	AdminSPIFFEIDs   []string `toml:"admin_spiffe_ids,omitempty" json:"admin-spiffe-ids,omitempty"`
+}
+
+// NormalizedTrustDomain returns the trust domain without a leading spiffe:// scheme or trailing slash.
+func (s *SpireAuth) NormalizedTrustDomain() string {
+	td := strings.TrimSpace(s.TrustDomain)
+	td = strings.TrimPrefix(td, "spiffe://")
+	td = strings.TrimRight(td, "/")
+	return td
+}
+
+// Validate validates the SpireAuth config when enabled.
+func (s *SpireAuth) Validate() error {
+	if !s.Enable {
+		return nil
+	}
+	td := s.NormalizedTrustDomain()
+	if td == "" || strings.ContainsAny(td, " \t\n/") {
+		return fmt.Errorf("invalid or missing trust_domain")
+	}
+
+	hasJWT := strings.TrimSpace(s.OIDCDiscoveryURL) != "" || strings.TrimSpace(s.JWKSURL) != ""
+	hasX509 := strings.TrimSpace(s.TrustBundlePath) != ""
+	if !hasJWT && !hasX509 {
+		return fmt.Errorf("at least one of oidc_discovery_url, jwks_url, or trust_bundle_path must be set")
+	}
+
+	if s.OIDCDiscoveryURL != "" {
+		u, err := url.ParseRequestURI(s.OIDCDiscoveryURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("invalid oidc_discovery_url: must be a valid http or https URL")
+		}
+	}
+	if s.JWKSURL != "" {
+		u, err := url.ParseRequestURI(s.JWKSURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("invalid jwks_url: must be a valid http or https URL")
+		}
+	}
+	if hasJWT && strings.TrimSpace(s.Audience) == "" {
+		return fmt.Errorf("audience is required when JWT-SVID authentication is configured")
+	}
+
+	if hasX509 {
+		pemBytes, err := os.ReadFile(s.TrustBundlePath)
+		if err != nil {
+			return fmt.Errorf("reading trust_bundle_path: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return fmt.Errorf("trust_bundle_path does not contain valid PEM certificates")
+		}
+	}
+
+	expectedPrefix := fmt.Sprintf("spiffe://%s/", td)
+	for _, id := range s.AllowedSPIFFEIDs {
+		if !strings.HasPrefix(id, expectedPrefix) {
+			return fmt.Errorf("allowed_spiffe_ids entry %q must start with %q", id, expectedPrefix)
+		}
+	}
+	for _, id := range s.AdminSPIFFEIDs {
+		if !strings.HasPrefix(id, expectedPrefix) {
+			return fmt.Errorf("admin_spiffe_ids entry %q must start with %q", id, expectedPrefix)
+		}
+	}
+
 	return nil
 }

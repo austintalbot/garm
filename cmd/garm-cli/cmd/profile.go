@@ -36,6 +36,14 @@ var (
 	loginUserName     string
 	loginFullName     string
 	loginEmail        string
+	loginOIDC         bool
+	loginNoBrowser    bool
+	loginToken        string
+	loginSVIDToken    string
+	loginSVIDFile     string
+	loginSVIDCert     string
+	loginSVIDKey      string
+	loginCACert       string
 )
 
 // runnerCmd represents the runner command
@@ -141,32 +149,52 @@ var profileAddCmd = &cobra.Command{
 			}
 		}
 
-		if err := resolvePasswordFile(); err != nil {
-			return err
+		baseURL := strings.TrimSuffix(loginURL, "/")
+		extOpts := externalAuthOptions{
+			useOIDC:       loginOIDC,
+			noBrowser:     loginNoBrowser,
+			bearerToken:   loginToken,
+			svidToken:     loginSVIDToken,
+			svidTokenFile: loginSVIDFile,
+			svidCertPath:  loginSVIDCert,
+			svidKeyPath:   loginSVIDKey,
+			caCertPath:    loginCACert,
 		}
 
-		if err := promptUnsetLoginVariables(); err != nil {
-			return err
-		}
+		var token string
+		if extOpts.isExternal() {
+			var err error
+			token, err = authenticateExternal(baseURL, extOpts)
+			if err != nil {
+				return err
+			}
+		} else {
+			if err := resolvePasswordFile(); err != nil {
+				return err
+			}
 
-		url := strings.TrimSuffix(loginURL, "/")
+			if err := promptUnsetLoginVariables(); err != nil {
+				return err
+			}
 
-		initAPIClient(url, "")
+			initAPIClient(baseURL, "")
 
-		newLoginParamsReq := apiClientLogin.NewLoginParams()
-		newLoginParamsReq.Body = params.PasswordLoginParams{
-			Username: loginUserName,
-			Password: loginPassword,
-		}
-		resp, err := apiCli.Login.Login(newLoginParamsReq, authToken)
-		if err != nil {
-			return err
+			newLoginParamsReq := apiClientLogin.NewLoginParams()
+			newLoginParamsReq.Body = params.PasswordLoginParams{
+				Username: loginUserName,
+				Password: loginPassword,
+			}
+			resp, err := apiCli.Login.Login(newLoginParamsReq, authToken)
+			if err != nil {
+				return err
+			}
+			token = resp.Payload.Token
 		}
 
 		cfg.Managers = append(cfg.Managers, config.Manager{
 			Name:    loginProfileName,
-			BaseURL: url,
-			Token:   resp.Payload.Token,
+			BaseURL: baseURL,
+			Token:   token,
 		})
 		cfg.ActiveManager = loginProfileName
 
@@ -196,25 +224,47 @@ installation, by performing a login.
 			return nil
 		}
 
-		if err := resolvePasswordFile(); err != nil {
-			return err
+		extOpts := externalAuthOptions{
+			useOIDC:       loginOIDC,
+			noBrowser:     loginNoBrowser,
+			bearerToken:   loginToken,
+			svidToken:     loginSVIDToken,
+			svidTokenFile: loginSVIDFile,
+			svidCertPath:  loginSVIDCert,
+			svidKeyPath:   loginSVIDKey,
+			caCertPath:    loginCACert,
 		}
 
-		if err := promptUnsetLoginVariables(); err != nil {
-			return err
+		var token string
+		if extOpts.isExternal() {
+			var err error
+			token, err = authenticateExternal(mgr.BaseURL, extOpts)
+			if err != nil {
+				return err
+			}
+		} else {
+			if err := resolvePasswordFile(); err != nil {
+				return err
+			}
+
+			if err := promptUnsetLoginVariables(); err != nil {
+				return err
+			}
+
+			newLoginParamsReq := apiClientLogin.NewLoginParams()
+			newLoginParamsReq.Body = params.PasswordLoginParams{
+				Username: loginUserName,
+				Password: loginPassword,
+			}
+
+			resp, err := apiCli.Login.Login(newLoginParamsReq, authToken)
+			if err != nil {
+				return err
+			}
+			token = resp.Payload.Token
 		}
 
-		newLoginParamsReq := apiClientLogin.NewLoginParams()
-		newLoginParamsReq.Body = params.PasswordLoginParams{
-			Username: loginUserName,
-			Password: loginPassword,
-		}
-
-		resp, err := apiCli.Login.Login(newLoginParamsReq, authToken)
-		if err != nil {
-			return err
-		}
-		if err := cfg.SetManagerToken(mgr.Name, resp.Payload.Token); err != nil {
+		if err := cfg.SetManagerToken(mgr.Name, token); err != nil {
 			return fmt.Errorf("error saving new token: %s", err)
 		}
 
@@ -230,14 +280,32 @@ func init() {
 	profileLoginCmd.Flags().StringVarP(&loginUserName, "username", "u", "", "Username to log in as")
 	profileLoginCmd.Flags().StringVarP(&loginPassword, "password", "p", "", "The user passowrd")
 	profileLoginCmd.Flags().StringVar(&loginPasswordFile, "password-file", "", "Path to a file containing the user password")
+	profileLoginCmd.Flags().BoolVar(&loginOIDC, "oidc", false, "Authenticate via Microsoft Entra ID (OIDC) in a browser")
+	profileLoginCmd.Flags().BoolVar(&loginNoBrowser, "no-browser", false, "Do not automatically open the browser during --oidc login")
+	profileLoginCmd.Flags().StringVar(&loginToken, "token", "", "Store an existing GARM JWT bearer token directly")
+	profileLoginCmd.Flags().StringVar(&loginSVIDToken, "svid-token", "", "SPIRE JWT-SVID to exchange for a GARM JWT")
+	profileLoginCmd.Flags().StringVar(&loginSVIDFile, "svid-token-file", "", "Path to a file containing a SPIRE JWT-SVID")
+	profileLoginCmd.Flags().StringVar(&loginSVIDCert, "svid-cert", "", "Path to a SPIRE X.509-SVID client certificate (PEM)")
+	profileLoginCmd.Flags().StringVar(&loginSVIDKey, "svid-key", "", "Path to a SPIRE X.509-SVID private key (PEM)")
+	profileLoginCmd.Flags().StringVar(&loginCACert, "ca-cert", "", "Path to a CA certificate bundle (PEM) for TLS verification")
 	profileLoginCmd.MarkFlagsMutuallyExclusive("password", "password-file")
+	profileLoginCmd.MarkFlagsMutuallyExclusive("svid-token", "svid-token-file")
 
 	profileAddCmd.Flags().StringVarP(&loginProfileName, "name", "n", "", "A name for this runner manager")
 	profileAddCmd.Flags().StringVarP(&loginURL, "url", "a", "", "The base URL for the runner manager API")
 	profileAddCmd.Flags().StringVarP(&loginUserName, "username", "u", "", "Username to log in as")
 	profileAddCmd.Flags().StringVarP(&loginPassword, "password", "p", "", "The user passowrd")
 	profileAddCmd.Flags().StringVar(&loginPasswordFile, "password-file", "", "Path to a file containing the user password")
+	profileAddCmd.Flags().BoolVar(&loginOIDC, "oidc", false, "Authenticate via Microsoft Entra ID (OIDC) in a browser")
+	profileAddCmd.Flags().BoolVar(&loginNoBrowser, "no-browser", false, "Do not automatically open the browser during --oidc login")
+	profileAddCmd.Flags().StringVar(&loginToken, "token", "", "Store an existing GARM JWT bearer token directly")
+	profileAddCmd.Flags().StringVar(&loginSVIDToken, "svid-token", "", "SPIRE JWT-SVID to exchange for a GARM JWT")
+	profileAddCmd.Flags().StringVar(&loginSVIDFile, "svid-token-file", "", "Path to a file containing a SPIRE JWT-SVID")
+	profileAddCmd.Flags().StringVar(&loginSVIDCert, "svid-cert", "", "Path to a SPIRE X.509-SVID client certificate (PEM)")
+	profileAddCmd.Flags().StringVar(&loginSVIDKey, "svid-key", "", "Path to a SPIRE X.509-SVID private key (PEM)")
+	profileAddCmd.Flags().StringVar(&loginCACert, "ca-cert", "", "Path to a CA certificate bundle (PEM) for TLS verification")
 	profileAddCmd.MarkFlagsMutuallyExclusive("password", "password-file")
+	profileAddCmd.MarkFlagsMutuallyExclusive("svid-token", "svid-token-file")
 	profileAddCmd.MarkFlagRequired("name") //nolint
 	profileAddCmd.MarkFlagRequired("url")  //nolint
 

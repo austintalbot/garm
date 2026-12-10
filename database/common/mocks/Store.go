@@ -1280,6 +1280,63 @@ func (_c *Store_CreateUser_Call) RunAndReturn(run func(context.Context, params.N
 	return _c
 }
 
+// UpsertExternalUser provides a mock function with given fields: ctx, user
+func (_m *Store) UpsertExternalUser(ctx context.Context, user params.NewUserParams) (params.User, error) {
+	ret := _m.Called(ctx, user)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpsertExternalUser")
+	}
+
+	var r0 params.User
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, params.NewUserParams) (params.User, error)); ok {
+		return rf(ctx, user)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, params.NewUserParams) params.User); ok {
+		r0 = rf(ctx, user)
+	} else {
+		r0 = ret.Get(0).(params.User)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, params.NewUserParams) error); ok {
+		r1 = rf(ctx, user)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// Store_UpsertExternalUser_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpsertExternalUser'
+type Store_UpsertExternalUser_Call struct {
+	*mock.Call
+}
+
+// UpsertExternalUser is a helper method to define mock.On call
+//   - ctx context.Context
+//   - user params.NewUserParams
+func (_e *Store_Expecter) UpsertExternalUser(ctx interface{}, user interface{}) *Store_UpsertExternalUser_Call {
+	return &Store_UpsertExternalUser_Call{Call: _e.mock.On("UpsertExternalUser", ctx, user)}
+}
+
+func (_c *Store_UpsertExternalUser_Call) Run(run func(ctx context.Context, user params.NewUserParams)) *Store_UpsertExternalUser_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(params.NewUserParams))
+	})
+	return _c
+}
+
+func (_c *Store_UpsertExternalUser_Call) Return(_a0 params.User, _a1 error) *Store_UpsertExternalUser_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *Store_UpsertExternalUser_Call) RunAndReturn(run func(context.Context, params.NewUserParams) (params.User, error)) *Store_UpsertExternalUser_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteEnterprise provides a mock function with given fields: ctx, enterpriseID
 func (_m *Store) DeleteEnterprise(ctx context.Context, enterpriseID string) error {
 	ret := _m.Called(ctx, enterpriseID)

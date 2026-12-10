@@ -1147,6 +1147,13 @@ type JWTResponse struct {
 	Token string `json:"token,omitempty"`
 }
 
+// AuthProvidersResponse reports which authentication methods are enabled on the server.
+type AuthProvidersResponse struct {
+	LocalEnabled bool `json:"local_enabled"`
+	EntraEnabled bool `json:"entra_enabled"`
+	SpireEnabled bool `json:"spire_enabled"`
+}
+
 // swagger:model ControllerInfo
 type ControllerInfo struct {
 	// ControllerID is the unique ID of this controller. This ID gets generated
